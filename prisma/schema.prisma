@@ -1,0 +1,37 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id           String     @id @default(cuid())
+  phone        String     @unique
+  name         String
+  businessName String
+  category     String
+  createdAt    DateTime   @default(now())
+  customers    Customer[]
+}
+
+model Customer {
+  id        String     @id @default(cuid())
+  name      String
+  phone     String
+  amount    Int
+  daysOver  Int        @default(0)
+  userId    String
+  user      User       @relation(fields: [userId], references: [id])
+  reminders Reminder[]
+  createdAt DateTime   @default(now())
+}
+
+model Reminder {
+  id         String   @id @default(cuid())
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id])
+  type       String
+  sentAt     DateTime @default(now())
+}
