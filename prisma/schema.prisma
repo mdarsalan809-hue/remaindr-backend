@@ -6,6 +6,26 @@ datasource db {
   provider = "postgresql"
 }
 
+enum ReminderType {
+  PROMISE
+  FOLLOW_UP
+  AUTO_REMINDER
+}
+
+enum ReminderStatus {
+  PENDING
+  COMPLETED
+  MISSED
+  RESCHEDULED
+  CANCELLED
+}
+
+enum ReminderSource {
+  BUYER_PROMISE
+  SELLER_MANUAL
+  SYSTEM_AUTO
+}
+
 model User {
   id           String     @id @default(cuid())
   phone        String     @unique
@@ -13,25 +33,51 @@ model User {
   businessName String
   category     String
   createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
   customers    Customer[]
 }
 
 model Customer {
-  id        String     @id @default(cuid())
-  name      String
-  phone     String
-  amount    Int
-  daysOver  Int        @default(0)
-  userId    String
-  user      User       @relation(fields: [userId], references: [id])
-  reminders Reminder[]
-  createdAt DateTime   @default(now())
+  id              String     @id @default(cuid())
+  name            String
+  phone           String
+  amount          Int
+  daysOver        Int        @default(0)
+  lastPromiseDate DateTime?
+  nextFollowUpAt  DateTime?
+  userId          String
+  user            User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reminders       Reminder[]
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  @@index([userId])
+  @@index([userId, nextFollowUpAt])
+  @@index([userId, lastPromiseDate])
 }
 
 model Reminder {
-  id         String   @id @default(cuid())
-  customerId String
-  customer   Customer @relation(fields: [customerId], references: [id])
-  type       String
-  sentAt     DateTime @default(now())
+  id             String         @id @default(cuid())
+  customerId     String
+  customer       Customer       @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  type           ReminderType   @default(PROMISE)
+  source         ReminderSource @default(SELLER_MANUAL)
+  status         ReminderStatus @default(PENDING)
+
+  promiseDate    DateTime?
+  followUpDate   DateTime
+  sentAt         DateTime?
+  completedAt    DateTime?
+  promisedAmount Int?
+  note           String?
+
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@index([customerId])
+  @@index([customerId, status])
+  @@index([customerId, followUpDate])
+  @@index([status, followUpDate])
+  @@index([type, status])
 }
