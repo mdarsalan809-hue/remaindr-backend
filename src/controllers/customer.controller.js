@@ -3,7 +3,6 @@ const { Prisma } = require('@prisma/client');
 const prisma = require('../services/prisma.service');
 const asyncHandler = require('../middleware/async.handler');
 
-// ─── Constants ────────────────────────────────────────────────
 const RESPONSE_CODES = Object.freeze({
   CUSTOMER_NOT_FOUND: 'CUSTOMER_NOT_FOUND',
   CUSTOMER_ALREADY_EXISTS: 'CUSTOMER_ALREADY_EXISTS',
@@ -11,7 +10,6 @@ const RESPONSE_CODES = Object.freeze({
   NO_UPDATE_DATA: 'NO_UPDATE_DATA',
 });
 
-// ─── Validators ───────────────────────────────────────────────
 const phoneSchema = z
   .string()
   .trim()
@@ -38,7 +36,6 @@ const updateCustomerSchema = baseCustomerSchema
   })
   .partial();
 
-// ─── Helpers ──────────────────────────────────────────────────
 const logger = {
   info: (payload) => console.log('[INFO]', payload),
 };
@@ -78,6 +75,7 @@ const mapCustomer = (customer) => ({
   phone: customer.phone,
   amount: customer.amount,
   daysOver: customer.daysOver,
+  nextFollowUpAt: customer.nextFollowUpAt,
   createdAt: customer.createdAt,
   updatedAt: customer.updatedAt,
   ...(customer.reminders ? { reminders: customer.reminders } : {}),
@@ -99,8 +97,6 @@ const sendError = (res, status, error, code) => {
   });
 };
 
-// ─── Controllers ──────────────────────────────────────────────
-
 // GET /api/customers
 const getCustomers = asyncHandler(async (req, res) => {
   const userId = getAuthenticatedUserId(req);
@@ -110,7 +106,7 @@ const getCustomers = asyncHandler(async (req, res) => {
     orderBy: { createdAt: 'desc' },
     include: {
       reminders: {
-        orderBy: { sentAt: 'desc' },
+        orderBy: { followUpDate: 'desc' },
         take: 1,
       },
     },
@@ -130,7 +126,7 @@ const getCustomerById = asyncHandler(async (req, res) => {
     where: { id, userId },
     include: {
       reminders: {
-        orderBy: { sentAt: 'desc' },
+        orderBy: { followUpDate: 'desc' },
       },
     },
   });
