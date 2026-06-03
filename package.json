@@ -1,11 +1,12 @@
 {
   "name": "remaindr-backend",
   "version": "1.0.0",
-  "description": "",
+  "description": "WhatsApp-first smart recovery backend",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "postinstall": "prisma generate && prisma migrate deploy",
+    "start:worker": "node src/workers/reminder.worker.js",
+    "postinstall": "prisma generate",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [],
@@ -15,10 +16,13 @@
   "dependencies": {
     "@prisma/adapter-pg": "^7.8.0",
     "@prisma/client": "^7.8.0",
+    "axios": "^1.11.0",
     "bcryptjs": "^3.0.3",
+    "bullmq": "^5.56.6",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
+    "ioredis": "^5.7.0",
     "jsonwebtoken": "^9.0.3",
     "pg": "^8.20.0",
     "prisma": "^7.8.0",
