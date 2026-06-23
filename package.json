@@ -5,7 +5,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "start:worker": "node src/workers/reminder.worker.js",
+    "start:worker": "node src/workers/whatsapp.worker.js",
     "postinstall": "prisma generate",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
@@ -18,11 +18,11 @@
     "@prisma/client": "^7.8.0",
     "axios": "^1.11.0",
     "bcryptjs": "^3.0.3",
-    "bullmq": "^5.56.6",
+    "bullmq": "^5.78.0",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
-    "ioredis": "^5.7.0",
+    "ioredis": "^5.11.0",
     "jsonwebtoken": "^9.0.3",
     "pg": "^8.20.0",
     "prisma": "^7.8.0",

@@ -5,6 +5,7 @@ const errorMiddleware = require('./middleware/error.middleware');
 const authRoutes = require('./routes/auth.routes');
 const customerRoutes = require('./routes/customer.routes');
 const reminderRoutes = require('./routes/reminder.routes');
+const whatsappRoutes = require('./routes/whatsapp.routes');
 
 const app = express();
 
@@ -19,6 +20,7 @@ app.use(express.json({ limit: '100kb' }));
 app.use('/api/auth', authRoutes);
 app.use('/api/customers', customerRoutes);
 app.use('/api/reminders', reminderRoutes);
+app.use('/api/whatsapp', whatsappRoutes);
 
 // ─── Health Check ─────────────────────────────────────────────
 app.get('/health', (_req, res) => {

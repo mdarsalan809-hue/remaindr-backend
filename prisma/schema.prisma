@@ -6,6 +6,66 @@ datasource db {
   provider = "postgresql"
 }
 
+model User {
+  id           String     @id @default(cuid())
+  phone        String     @unique
+  name         String
+  businessName String
+  category     String
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  customers    Customer[]
+}
+
+model Customer {
+  id              String     @id @default(cuid())
+  name            String
+  phone           String
+  amount          Int
+  daysOver        Int        @default(0)
+  userId          String
+  createdAt       DateTime   @default(now())
+  lastPromiseDate DateTime?
+  nextFollowUpAt  DateTime?
+  updatedAt       DateTime   @updatedAt
+  user            User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reminders       Reminder[]
+
+  @@index([userId])
+  @@index([userId, nextFollowUpAt])
+  @@index([userId, lastPromiseDate])
+}
+
+model Reminder {
+  id                String         @id @default(cuid())
+  customerId        String
+  sentAt            DateTime?
+  completedAt       DateTime?
+  createdAt         DateTime       @default(now())
+  followUpDate      DateTime
+  note              String?
+  promiseDate       DateTime?
+  promisedAmount    Int?
+  source            ReminderSource @default(SELLER_MANUAL)
+  status            ReminderStatus @default(PENDING)
+  updatedAt         DateTime       @updatedAt
+  type              ReminderType   @default(PROMISE)
+
+  jobId             String?
+  attemptCount      Int            @default(0)
+  lastError         String?
+  whatsappMessageId String?
+
+  customer          Customer       @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+  @@index([customerId, status])
+  @@index([customerId, followUpDate])
+  @@index([status, followUpDate])
+  @@index([type, status])
+  @@index([jobId])
+}
+
 enum ReminderType {
   PROMISE
   FOLLOW_UP
@@ -24,60 +84,4 @@ enum ReminderSource {
   BUYER_PROMISE
   SELLER_MANUAL
   SYSTEM_AUTO
-}
-
-model User {
-  id           String     @id @default(cuid())
-  phone        String     @unique
-  name         String
-  businessName String
-  category     String
-  createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
-  customers    Customer[]
-}
-
-model Customer {
-  id              String     @id @default(cuid())
-  name            String
-  phone           String
-  amount          Int
-  daysOver        Int        @default(0)
-  lastPromiseDate DateTime?
-  nextFollowUpAt  DateTime?
-  userId          String
-  user            User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  reminders       Reminder[]
-  createdAt       DateTime   @default(now())
-  updatedAt       DateTime   @updatedAt
-
-  @@index([userId])
-  @@index([userId, nextFollowUpAt])
-  @@index([userId, lastPromiseDate])
-}
-
-model Reminder {
-  id             String         @id @default(cuid())
-  customerId     String
-  customer       Customer       @relation(fields: [customerId], references: [id], onDelete: Cascade)
-
-  type           ReminderType   @default(PROMISE)
-  source         ReminderSource @default(SELLER_MANUAL)
-  status         ReminderStatus @default(PENDING)
-
-  promiseDate    DateTime?
-  followUpDate   DateTime
-  sentAt         DateTime?
-  completedAt    DateTime?
-  promisedAmount Int?
-  note           String?
-
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
-
-  @@index([customerId])
-  @@index([customerId, status])
-  @@index([customerId, followUpDate])
-  @@index([status, followUpDate])
-  @@index([type, status])
 }
