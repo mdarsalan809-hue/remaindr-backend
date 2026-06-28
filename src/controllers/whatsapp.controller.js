@@ -1,4 +1,5 @@
 const whatsappQueue = require('../queues/whatsapp.queue');
+const { processIncomingWebhook } = require('../services/whatsapp.service');
 
 const sendWhatsAppController = async (req, res, next) => {
   try {
@@ -20,11 +21,14 @@ const sendWhatsAppController = async (req, res, next) => {
       throw err;
     }
 
+    const cleanedTo = String(to).trim();
+    const cleanedMessage = String(message).trim();
+
     const job = await whatsappQueue.add(
       'send-whatsapp-message',
       {
-        to: String(to).trim(),
-        message: String(message).trim(),
+        to: cleanedTo,
+        message: cleanedMessage,
       },
       {
         delay: normalizedDelay,
@@ -36,7 +40,7 @@ const sendWhatsAppController = async (req, res, next) => {
       message: 'WhatsApp message queued successfully',
       data: {
         jobId: job.id,
-        to: String(to).trim(),
+        to: cleanedTo,
         queued: true,
         delay: normalizedDelay,
       },
@@ -46,6 +50,34 @@ const sendWhatsAppController = async (req, res, next) => {
   }
 };
 
+const verifyWebhookController = (req, res) => {
+  const mode = req.query['hub.mode'];
+  const token = req.query['hub.verify_token'];
+  const challenge = req.query['hub.challenge'];
+
+  const verifyToken = process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN;
+
+  if (mode === 'subscribe' && token === verifyToken) {
+    console.log('[WEBHOOK] Verified successfully');
+    return res.status(200).send(challenge);
+  }
+
+  console.warn('[WEBHOOK] Verification failed');
+  return res.sendStatus(403);
+};
+
+const receiveWebhookController = async (req, res) => {
+  res.sendStatus(200);
+
+  try {
+    await processIncomingWebhook(req.body);
+  } catch (err) {
+    console.error('[WEBHOOK] Processing error:', err.message);
+  }
+};
+
 module.exports = {
   sendWhatsAppController,
+  verifyWebhookController,
+  receiveWebhookController,
 };

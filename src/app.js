@@ -1,3 +1,6 @@
+const whatsappRoutes = require('./routes/whatsapp.routes');
+console.log("✅ app loaded whatsapp routes");
+app.use('/api/whatsapp', whatsappRoutes);
 const express = require('express');
 const cors = require('cors');
 const errorMiddleware = require('./middleware/error.middleware');
