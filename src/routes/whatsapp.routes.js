@@ -1,4 +1,3 @@
-console.log("✅ whatsapp.routes.js loaded");
 const express = require('express');
 const {
   sendWhatsAppController,
