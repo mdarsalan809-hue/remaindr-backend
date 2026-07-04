@@ -1,9 +1,15 @@
 const axios = require('axios');
 const prisma = require('./prisma.service');
 
-const sendWhatsAppMessage = async ({ to, message }) => {
-  if (!to || !message) {
-    throw new Error('Both "to" and "message" are required');
+const sendWhatsAppMessage = async ({
+  to,
+  message,
+  templateName,
+  languageCode,
+  templateParams = [],
+}) => {
+  if (!to) {
+    throw new Error('"to" is required');
   }
 
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
@@ -16,23 +22,55 @@ const sendWhatsAppMessage = async ({ to, message }) => {
 
   const url = `https://graph.facebook.com/${apiVersion}/${phoneNumberId}/messages`;
 
-  try {
-    const response = await axios.post(
-      url,
-      {
-        messaging_product: 'whatsapp',
-        to,
-        type: 'text',
-        text: { body: message },
-      },
-      {
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          'Content-Type': 'application/json',
+  let payload = {
+    messaging_product: 'whatsapp',
+    to,
+  };
+
+  if (templateName) {
+    if (!languageCode) {
+      throw new Error('languageCode is required for template messages');
+    }
+
+    payload = {
+      ...payload,
+      type: 'template',
+      template: {
+        name: templateName,
+        language: {
+          code: languageCode,
         },
-        timeout: 10000,
-      }
-    );
+        components: [
+          {
+            type: 'body',
+            parameters: templateParams.map((value) => ({
+              type: 'text',
+              text: String(value),
+            })),
+          },
+        ],
+      },
+    };
+  } else {
+    if (!message) {
+      throw new Error('message is required for text messages');
+    }
+
+    payload = {
+      ...payload,
+      type: 'text',
+      text: { body: message },
+    };
+  }
+
+  try {
+    const response = await axios.post(url, payload, {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      timeout: 10000,
+    });
 
     return response.data;
   } catch (err) {

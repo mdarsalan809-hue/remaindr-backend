@@ -6,10 +6,35 @@ const { sendWhatsAppMessage } = require('../services/whatsapp.service');
 const worker = new Worker(
   'whatsapp-messages',
   async (job) => {
-    const { to, message } = job.data;
+    const {
+      to,
+      message,
+      templateName,
+      languageCode,
+      templateParams = [],
+    } = job.data;
 
-    if (!to || !message) {
-      throw new Error('Missing "to" or "message" in job data');
+    if (!to) {
+      throw new Error('Missing "to" in job data');
+    }
+
+    if (templateName) {
+      if (!languageCode) {
+        throw new Error('Missing "languageCode" for template message');
+      }
+
+      const result = await sendWhatsAppMessage({
+        to,
+        templateName,
+        languageCode,
+        templateParams,
+      });
+
+      return result;
+    }
+
+    if (!message) {
+      throw new Error('Missing "message" in job data for text message');
     }
 
     const result = await sendWhatsAppMessage({ to, message });

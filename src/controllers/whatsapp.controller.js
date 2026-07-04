@@ -3,10 +3,17 @@ const { processIncomingWebhook } = require('../services/whatsapp.service');
 
 const sendWhatsAppController = async (req, res, next) => {
   try {
-    const { to, message, delay = 0 } = req.body;
+    const {
+      to,
+      message,
+      delay = 0,
+      templateName,
+      languageCode,
+      templateParams = [],
+    } = req.body;
 
-    if (!to || !message) {
-      const err = new Error('`to` and `message` are required');
+    if (!to) {
+      const err = new Error('`to` is required');
       err.statusCode = 400;
       err.code = 'VALIDATION_ERROR';
       throw err;
@@ -22,18 +29,42 @@ const sendWhatsAppController = async (req, res, next) => {
     }
 
     const cleanedTo = String(to).trim();
-    const cleanedMessage = String(message).trim();
 
-    const job = await whatsappQueue.add(
-      'send-whatsapp-message',
-      {
-        to: cleanedTo,
-        message: cleanedMessage,
-      },
-      {
-        delay: normalizedDelay,
+    let jobData = {
+      to: cleanedTo,
+    };
+
+    if (templateName) {
+      if (!languageCode) {
+        const err = new Error('`languageCode` is required for template messages');
+        err.statusCode = 400;
+        err.code = 'VALIDATION_ERROR';
+        throw err;
       }
-    );
+
+      jobData = {
+        ...jobData,
+        templateName: String(templateName).trim(),
+        languageCode: String(languageCode).trim(),
+        templateParams: Array.isArray(templateParams) ? templateParams : [],
+      };
+    } else {
+      if (!message) {
+        const err = new Error('`message` is required for text messages');
+        err.statusCode = 400;
+        err.code = 'VALIDATION_ERROR';
+        throw err;
+      }
+
+      jobData = {
+        ...jobData,
+        message: String(message).trim(),
+      };
+    }
+
+    const job = await whatsappQueue.add('send-whatsapp-message', jobData, {
+      delay: normalizedDelay,
+    });
 
     return res.status(202).json({
       success: true,
@@ -43,6 +74,7 @@ const sendWhatsAppController = async (req, res, next) => {
         to: cleanedTo,
         queued: true,
         delay: normalizedDelay,
+        type: templateName ? 'template' : 'text',
       },
     });
   } catch (error) {
