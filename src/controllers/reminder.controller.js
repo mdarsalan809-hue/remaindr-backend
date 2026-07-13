@@ -1,6 +1,7 @@
 const { z } = require('zod');
 const prisma = require('../services/prisma.service');
 const asyncHandler = require('../middleware/async.handler');
+const whatsappQueue = require('../queues/whatsapp.queue');
 
 const RESPONSE_CODES = Object.freeze({
   REMINDER_NOT_FOUND: 'REMINDER_NOT_FOUND',
@@ -66,6 +67,13 @@ const logger = {
   info: (payload) => console.log('[INFO]', payload),
 };
 
+const DEFAULT_TEMPLATE_NAME =
+  process.env.WHATSAPP_REMINDER_TEMPLATE_NAME || 'payment_reminder';
+const DEFAULT_LANGUAGE_CODE =
+  process.env.WHATSAPP_REMINDER_TEMPLATE_LANG || 'en';
+
+const buildReminderJobId = (reminderId) => `reminder-${reminderId}`;
+
 const getAuthenticatedUserId = (req) => {
   const userId = req.user?.userId;
   if (!userId) {
@@ -124,6 +132,7 @@ const assertOwnedReminder = async (reminderId, userId) => {
       completedAt: true,
       createdAt: true,
       updatedAt: true,
+      jobId: true,
     },
   });
 
@@ -151,6 +160,7 @@ const mapReminder = (r) => ({
   completedAt: r.completedAt ?? null,
   createdAt: r.createdAt,
   updatedAt: r.updatedAt,
+  jobId: r.jobId ?? null,
 });
 
 const sendSuccess = (res, data, message = 'OK', status = 200) =>
@@ -184,6 +194,66 @@ const recomputeCustomerReminderSummary = async (customerId) => {
       lastPromiseDate: latestPromiseReminder?.promiseDate ?? null,
     },
   });
+};
+
+const removeReminderJob = async (jobId) => {
+  if (!jobId) return;
+
+  try {
+    const job = await whatsappQueue.getJob(jobId);
+    if (job) {
+      await job.remove();
+    }
+  } catch (error) {
+    console.error(`[QUEUE] Failed to remove job ${jobId}: ${error.message}`);
+  }
+};
+
+const scheduleReminderJob = async ({ reminder, customer }) => {
+  if (!customer?.phone) {
+    throw new Error('Customer phone is required for reminder scheduling');
+  }
+
+  const delay = Math.max(
+    0,
+    new Date(reminder.followUpDate).getTime() - Date.now()
+  );
+
+  const customJobId = buildReminderJobId(reminder.id);
+
+  const templateParams = [
+    customer.name || 'Customer',
+    String(reminder.promisedAmount ?? customer.amount ?? ''),
+    reminder.promiseDate
+      ? new Date(reminder.promiseDate).toLocaleDateString('en-IN')
+      : new Date(reminder.followUpDate).toLocaleDateString('en-IN'),
+  ];
+
+  const job = await whatsappQueue.add(
+    'send-whatsapp-message',
+    {
+      reminderId: reminder.id,
+      customerId: customer.id,
+      to: customer.phone,
+      templateName: DEFAULT_TEMPLATE_NAME,
+      languageCode: DEFAULT_LANGUAGE_CODE,
+      templateParams,
+    },
+    {
+      delay,
+      jobId: customJobId,
+    }
+  );
+
+  await prisma.reminder.update({
+    where: { id: reminder.id },
+    data: {
+      jobId: String(job.id),
+      lastError: null,
+    },
+  });
+
+  return job;
 };
 
 const getReminders = asyncHandler(async (req, res) => {
@@ -235,7 +305,7 @@ const createReminder = asyncHandler(async (req, res) => {
   const userId = getAuthenticatedUserId(req);
   const data = createReminderSchema.parse(req.body);
 
-  await assertOwnedCustomer(data.customerId, userId);
+  const customer = await assertOwnedCustomer(data.customerId, userId);
 
   const followUpDate = parseDateOrThrow(
     data.followUpDate,
@@ -260,6 +330,11 @@ const createReminder = asyncHandler(async (req, res) => {
     },
   });
 
+  await scheduleReminderJob({ reminder, customer });
+  const freshReminder = await prisma.reminder.findUnique({
+    where: { id: reminder.id },
+  });
+
   await recomputeCustomerReminderSummary(data.customerId);
 
   logger.info({
@@ -272,7 +347,7 @@ const createReminder = asyncHandler(async (req, res) => {
 
   return sendSuccess(
     res,
-    { reminder: mapReminder(reminder) },
+    { reminder: mapReminder(freshReminder || reminder) },
     'Reminder created successfully',
     201
   );
@@ -285,23 +360,55 @@ const updateReminder = asyncHandler(async (req, res) => {
 
   const existingReminder = await assertOwnedReminder(id, userId);
 
-  const updateData = {
-    ...(data.status && { status: data.status }),
-    ...(data.followUpDate && {
-      followUpDate: parseDateOrThrow(
+  const nextFollowUpDate = data.followUpDate
+    ? parseDateOrThrow(
         data.followUpDate,
         RESPONSE_CODES.INVALID_DATE,
         'followUpDate'
-      ),
-    }),
+      )
+    : null;
+
+  const updateData = {
+    ...(data.status && { status: data.status }),
+    ...(nextFollowUpDate && { followUpDate: nextFollowUpDate }),
     ...(data.note !== undefined && { note: data.note || null }),
     ...(data.status === 'COMPLETED' && { completedAt: new Date() }),
-    ...(data.status === 'RESCHEDULED' && { sentAt: new Date() }),
+    ...(data.status === 'RESCHEDULED' && { status: 'PENDING' }),
+    ...(data.status === 'CANCELLED' && { completedAt: null }),
   };
+
+  const needsJobRefresh =
+    !!nextFollowUpDate ||
+    data.status === 'CANCELLED' ||
+    data.status === 'COMPLETED' ||
+    data.status === 'RESCHEDULED';
+
+  if (needsJobRefresh && existingReminder.jobId) {
+    await removeReminderJob(existingReminder.jobId);
+    updateData.jobId = null;
+  }
 
   const reminder = await prisma.reminder.update({
     where: { id },
     data: updateData,
+  });
+
+  if (
+    (nextFollowUpDate || data.status === 'RESCHEDULED') &&
+    reminder.status === 'PENDING'
+  ) {
+    const customer = await prisma.customer.findUnique({
+      where: { id: reminder.customerId },
+      select: { id: true, name: true, phone: true, amount: true },
+    });
+
+    if (customer) {
+      await scheduleReminderJob({ reminder, customer });
+    }
+  }
+
+  const freshReminder = await prisma.reminder.findUnique({
+    where: { id: reminder.id },
   });
 
   await recomputeCustomerReminderSummary(existingReminder.customerId);
@@ -315,7 +422,7 @@ const updateReminder = asyncHandler(async (req, res) => {
 
   return sendSuccess(
     res,
-    { reminder: mapReminder(reminder) },
+    { reminder: mapReminder(freshReminder || reminder) },
     'Reminder updated successfully'
   );
 });
@@ -326,6 +433,7 @@ const deleteReminder = asyncHandler(async (req, res) => {
 
   const existingReminder = await assertOwnedReminder(id, userId);
 
+  await removeReminderJob(existingReminder.jobId);
   await prisma.reminder.delete({ where: { id } });
   await recomputeCustomerReminderSummary(existingReminder.customerId);
 

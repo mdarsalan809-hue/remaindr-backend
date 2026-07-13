@@ -74,6 +74,10 @@ const sendWhatsAppMessage = async ({
 
     return response.data;
   } catch (err) {
+    console.log('\n========== META ERROR ==========');
+    console.log(JSON.stringify(err.response?.data, null, 2));
+    console.log('================================\n');
+
     const metaError = err.response?.data?.error?.message;
     throw new Error(metaError || err.message);
   }

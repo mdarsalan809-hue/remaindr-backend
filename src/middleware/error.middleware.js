@@ -53,15 +53,8 @@ const errorMiddleware = (err, req, res, next) => {
   }
 
   // -------------------------------
-  // JWT Errors (safer instanceof)
+  // JWT Errors
   // -------------------------------
-  if (err instanceof JsonWebTokenError) {
-    return res.status(401).json({
-      error: 'Invalid token',
-      code: 'INVALID_TOKEN',
-    });
-  }
-
   if (err instanceof TokenExpiredError) {
     return res.status(401).json({
       error: 'Token expired. Please login again',
@@ -69,15 +62,24 @@ const errorMiddleware = (err, req, res, next) => {
     });
   }
 
+  if (err instanceof JsonWebTokenError) {
+    return res.status(401).json({
+      error: 'Invalid token',
+      code: 'INVALID_TOKEN',
+    });
+  }
+
   // -------------------------------
   // Validation Errors
   // -------------------------------
   if (err instanceof ZodError) {
+    const issues = Array.isArray(err.issues) ? err.issues : [];
+
     return res.status(422).json({
       error: 'Validation failed',
       code: 'VALIDATION_ERROR',
-      details: err.errors.map((issue) => ({
-        field: issue.path.join('.'),
+      details: issues.map((issue) => ({
+        field: Array.isArray(issue.path) ? issue.path.join('.') : '',
         message: issue.message,
       })),
     });

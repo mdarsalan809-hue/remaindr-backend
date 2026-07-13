@@ -2,11 +2,13 @@ require('dotenv').config();
 const { Worker } = require('bullmq');
 const redisConnection = require('../config/redis');
 const { sendWhatsAppMessage } = require('../services/whatsapp.service');
+const prisma = require('../services/prisma.service');
 
 const worker = new Worker(
   'whatsapp-messages',
   async (job) => {
     const {
+      reminderId,
       to,
       message,
       templateName,
@@ -18,26 +20,38 @@ const worker = new Worker(
       throw new Error('Missing "to" in job data');
     }
 
+    let result;
+
     if (templateName) {
       if (!languageCode) {
         throw new Error('Missing "languageCode" for template message');
       }
 
-      const result = await sendWhatsAppMessage({
+      result = await sendWhatsAppMessage({
         to,
         templateName,
         languageCode,
         templateParams,
       });
+    } else {
+      if (!message) {
+        throw new Error('Missing "message" in job data for text message');
+      }
 
-      return result;
+      result = await sendWhatsAppMessage({ to, message });
     }
 
-    if (!message) {
-      throw new Error('Missing "message" in job data for text message');
+    if (reminderId) {
+      await prisma.reminder.update({
+        where: { id: reminderId },
+        data: {
+          sentAt: new Date(),
+          whatsappMessageId: result?.messages?.[0]?.id ?? null,
+          lastError: null,
+        },
+      });
     }
 
-    const result = await sendWhatsAppMessage({ to, message });
     return result;
   },
   {
@@ -50,8 +64,23 @@ worker.on('completed', (job) => {
   console.log(`✅ WhatsApp job completed: ${job.id} | to: ${job.data?.to}`);
 });
 
-worker.on('failed', (job, err) => {
+worker.on('failed', async (job, err) => {
   console.error(`❌ WhatsApp job failed: ${job?.id} | to: ${job?.data?.to} | ${err.message}`);
+
+  const reminderId = job?.data?.reminderId;
+  if (!reminderId) return;
+
+  try {
+    await prisma.reminder.update({
+      where: { id: reminderId },
+      data: {
+        attemptCount: { increment: 1 },
+        lastError: err.message,
+      },
+    });
+  } catch (dbErr) {
+    console.error(`Failed to update reminder ${reminderId}: ${dbErr.message}`);
+  }
 });
 
 module.exports = worker;
