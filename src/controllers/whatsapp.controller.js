@@ -1,6 +1,25 @@
 const whatsappQueue = require('../queues/whatsapp.queue');
 const { processIncomingWebhook } = require('../services/whatsapp.service');
 
+function normalizeIndianPhone(phone) {
+  if (!phone) return null;
+
+  const raw = String(phone).trim();
+  let cleaned = raw.replace(/[^\d+]/g, '');
+
+  if (cleaned.startsWith('+')) {
+    cleaned = '+' + cleaned.slice(1).replace(/\D/g, '');
+  } else {
+    cleaned = cleaned.replace(/\D/g, '');
+  }
+
+  if (/^\+91\d{10}$/.test(cleaned)) return cleaned;
+  if (/^91\d{10}$/.test(cleaned)) return `+${cleaned}`;
+  if (/^\d{10}$/.test(cleaned)) return `+91${cleaned}`;
+
+  return null;
+}
+
 const sendWhatsAppController = async (req, res, next) => {
   try {
     const {
@@ -28,7 +47,14 @@ const sendWhatsAppController = async (req, res, next) => {
       throw err;
     }
 
-    const cleanedTo = String(to).trim();
+    const cleanedTo = normalizeIndianPhone(to);
+
+    if (!cleanedTo) {
+      const err = new Error('Invalid Indian WhatsApp number');
+      err.statusCode = 400;
+      err.code = 'VALIDATION_ERROR';
+      throw err;
+    }
 
     let jobData = {
       to: cleanedTo,

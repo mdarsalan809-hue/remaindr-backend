@@ -25,6 +25,10 @@ const userSelect = {
   phone: true,
   businessName: true,
   category: true,
+  autoReminders: true,
+  notificationsEnabled: true,
+  sendTime: true,
+  frequencyDays: true,
   createdAt: true,
 };
 
@@ -69,6 +73,10 @@ const safeUser = (user) => ({
   phone: user.phone,
   businessName: user.businessName,
   category: user.category,
+  autoReminders: user.autoReminders,
+  notificationsEnabled: user.notificationsEnabled,
+  sendTime: user.sendTime,
+  frequencyDays: user.frequencyDays,
   createdAt: user.createdAt,
 });
 
@@ -148,8 +156,66 @@ const buildAuthPayload = (user) => ({
   user: safeUser(user),
 });
 
+// update profile
+const updateProfile = async (userId, body) => {
+console.log('[UPDATE PROFILE] body:', body);
+  const data = z
+  .object({
+    name: z.string().trim().min(2).max(100).optional(),
+    businessName: z.string().trim().min(2).max(200).optional(),
+    category: z.string().trim().min(2).max(100).optional(),
+    autoReminders: z.boolean().optional(),
+    notificationsEnabled: z.boolean().optional(),
+    sendTime: z
+      .string()
+      .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'sendTime must use HH:mm format')
+      .optional(),
+    frequencyDays: z
+      .number()
+      .int()
+      .min(1)
+      .max(30)
+      .optional(),
+  })
+    .strict()
+    .parse(body);
+
+  if (Object.keys(data).length === 0) {
+    const err = new Error('No fields provided to update');
+    err.statusCode = 400;
+    err.code = 'NO_FIELDS_TO_UPDATE';
+    throw err;
+  }
+
+  const existingUser = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true },
+  });
+
+  if (!existingUser) {
+    const err = new Error('User not found');
+    err.statusCode = 404;
+    err.code = RESPONSE_CODES.USER_NOT_FOUND;
+    throw err;
+  }
+
+  const user = await prisma.user.update({
+    where: { id: userId },
+    data,
+    select: userSelect,
+  });
+
+  logger.info({
+    event: 'auth.profile.update.success',
+    userId: user.id,
+  });
+
+  return user;
+};
+
 module.exports = {
   registerUser,
   loginUser,
   buildAuthPayload,
+  updateProfile,
 };

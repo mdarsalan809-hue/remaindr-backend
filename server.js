@@ -1,7 +1,7 @@
 require('dotenv').config();
 
 const app = require('./src/app');
-require('./src/workers/whatsapp.worker');
+require('./src/cron/reminder.cron');
 
 const PORT = process.env.PORT || 3000;
 

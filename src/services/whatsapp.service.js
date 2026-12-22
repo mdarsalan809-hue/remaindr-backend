@@ -1,6 +1,36 @@
 const axios = require('axios');
 const prisma = require('./prisma.service');
 
+function normalizeIndianPhone(phone) {
+  if (!phone) return null;
+
+  const raw = String(phone).trim();
+  let cleaned = raw.replace(/[^\d+]/g, '');
+
+  if (cleaned.startsWith('+')) {
+    cleaned = '+' + cleaned.slice(1).replace(/\D/g, '');
+  } else {
+    cleaned = cleaned.replace(/\D/g, '');
+  }
+
+  if (/^\+91\d{10}$/.test(cleaned)) return cleaned;
+  if (/^91\d{10}$/.test(cleaned)) return `+${cleaned}`;
+  if (/^\d{10}$/.test(cleaned)) return `+91${cleaned}`;
+
+  return null;
+}
+
+function getPhoneVariants(phone) {
+  const normalized = normalizeIndianPhone(phone);
+
+  if (!normalized) return [];
+
+  const digitsOnly = normalized.replace('+', '');
+  const local = digitsOnly.slice(-10);
+
+  return [...new Set([normalized, digitsOnly, local])];
+}
+
 const sendWhatsAppMessage = async ({
   to,
   message,
@@ -10,6 +40,12 @@ const sendWhatsAppMessage = async ({
 }) => {
   if (!to) {
     throw new Error('"to" is required');
+  }
+
+  const normalizedTo = normalizeIndianPhone(to);
+
+  if (!normalizedTo) {
+    throw new Error(`Invalid WhatsApp number: ${to}`);
   }
 
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
@@ -24,7 +60,7 @@ const sendWhatsAppMessage = async ({
 
   let payload = {
     messaging_product: 'whatsapp',
-    to,
+    to: normalizedTo.replace('+', ''),
   };
 
   if (templateName) {
@@ -59,7 +95,9 @@ const sendWhatsAppMessage = async ({
     payload = {
       ...payload,
       type: 'text',
-      text: { body: message },
+      text: {
+        body: message,
+      },
     };
   }
 
@@ -74,12 +112,21 @@ const sendWhatsAppMessage = async ({
 
     return response.data;
   } catch (err) {
-    console.log('\n========== META ERROR ==========');
-    console.log(JSON.stringify(err.response?.data, null, 2));
-    console.log('================================\n');
+    const metaError = err.response?.data?.error;
 
-    const metaError = err.response?.data?.error?.message;
-    throw new Error(metaError || err.message);
+    if (metaError) {
+      const error = new Error(
+        metaError.message || 'WhatsApp API request failed'
+      );
+
+      error.code = metaError.code;
+      error.subcode = metaError.error_subcode;
+      error.type = metaError.type;
+
+      throw error;
+    }
+
+    throw err;
   }
 };
 
@@ -91,42 +138,123 @@ const processIncomingWebhook = async (body) => {
   if (!value) return;
 
   const messages = value.messages;
+
   if (messages && messages.length > 0) {
     for (const msg of messages) {
       const fromPhone = msg.from;
+      const normalizedFromPhone = normalizeIndianPhone(fromPhone);
+      const phoneVariants = getPhoneVariants(fromPhone);
       const text = msg.text?.body || '';
 
-      console.log(`[WEBHOOK] Reply from ${fromPhone}: ${text}`);
+      if (!normalizedFromPhone) {
+        console.warn(
+          `[WEBHOOK] Invalid incoming phone: ${fromPhone}`
+        );
+        continue;
+      }
 
       const customer = await prisma.customer.findFirst({
-        where: { phone: fromPhone },
+        where: {
+          phone: {
+            in: phoneVariants,
+          },
+        },
       });
 
       if (customer) {
-        await prisma.reminder.updateMany({
-          where: {
-            customerId: customer.id,
-            status: 'PENDING',
-          },
-          data: {
-            status: 'COMPLETED',
-            completedAt: new Date(),
-          },
-        });
-
         console.log(
-          `[WEBHOOK] Stopped follow-ups for customer ${customer.id} (replied)`
+          `[WEBHOOK] Customer reply received | customerId: ${customer.id} | from: ${normalizedFromPhone}`
+        );
+
+        if (text) {
+          console.log(
+            `[WEBHOOK] Reply recorded for customer ${customer.id}`
+          );
+        }
+      } else {
+        console.warn(
+          `[WEBHOOK] No customer matched for incoming phone: ${normalizedFromPhone}`
         );
       }
     }
   }
 
   const statuses = value.statuses;
+
   if (statuses && statuses.length > 0) {
     for (const status of statuses) {
       console.log(
         `[WEBHOOK] Message ${status.id} status: ${status.status}`
       );
+
+      const whatsappStatusMap = {
+        sent: 'SENT',
+        delivered: 'DELIVERED',
+        read: 'READ',
+        failed: 'FAILED',
+      };
+
+      const whatsappStatus = whatsappStatusMap[status.status];
+
+      if (!whatsappStatus) {
+        console.warn(
+          `[WEBHOOK] Unsupported WhatsApp status: ${status.status}`
+        );
+        continue;
+      }
+
+      try {
+        const reminder = await prisma.reminder.findFirst({
+          where: {
+            whatsappMessageId: status.id,
+          },
+          select: {
+            id: true,
+          },
+        });
+
+        if (!reminder) {
+          console.warn(
+            `[WEBHOOK] No reminder found for WhatsApp message: ${status.id}`
+          );
+          continue;
+        }
+
+        const failedError = status.errors?.[0];
+
+        const lastError =
+          whatsappStatus === 'FAILED'
+            ? failedError
+              ? JSON.stringify({
+                  code: failedError.code ?? null,
+                  title: failedError.title ?? null,
+                  message: failedError.message ?? null,
+                  details:
+                    failedError.error_data?.details ?? null,
+                })
+              : 'WhatsApp message failed'
+            : null;
+
+        await prisma.reminder.update({
+          where: {
+            id: reminder.id,
+          },
+          data: {
+            whatsappStatus,
+            ...(whatsappStatus === 'FAILED'
+              ? { lastError }
+              : {}),
+          },
+        });
+
+        console.log(
+          `[WEBHOOK] Reminder ${reminder.id} WhatsApp status updated: ${whatsappStatus}`
+        );
+      } catch (dbErr) {
+        console.error(
+          `[WEBHOOK] Failed to update WhatsApp status for ${status.id}: ${dbErr.message}`
+        );
+      }
     }
   }
 };

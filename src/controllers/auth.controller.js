@@ -1,10 +1,10 @@
 const asyncHandler = require('../middleware/async.handler');
 const prisma = require('../services/prisma.service');
-
 const {
   registerUser,
   loginUser,
   buildAuthPayload,
+  updateProfile,
 } = require('../services/auth.service');
 
 const { safeUser } = require('../utils/auth.utils');
@@ -75,8 +75,32 @@ const getProfile = asyncHandler(async (req, res) => {
   return sendSuccess(res, safeUser(user));
 });
 
+/**
+ * PATCH /api/auth/me
+ * Update current user profile
+ */
+const updateProfileController = asyncHandler(async (req, res) => {
+  const userId = req.user?.userId;
+
+  if (!userId) {
+    const err = new Error('Unauthorized');
+    err.statusCode = 401;
+    err.code = 'UNAUTHORIZED';
+    throw err;
+  }
+
+  const user = await updateProfile(userId, req.body);
+
+  return sendSuccess(
+    res,
+    safeUser(user),
+    'Profile updated successfully'
+  );
+});
+
 module.exports = {
   register,
   login,
   getProfile,
+  updateProfileController,
 };

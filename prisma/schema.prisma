@@ -7,14 +7,18 @@ datasource db {
 }
 
 model User {
-  id           String     @id @default(cuid())
-  phone        String     @unique
-  name         String
-  businessName String
-  category     String
-  createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
-  customers    Customer[]
+  id                   String     @id @default(cuid())
+  phone                String     @unique
+  name                 String
+  businessName         String
+  category             String
+  createdAt            DateTime   @default(now())
+  updatedAt            DateTime   @updatedAt
+  autoReminders        Boolean    @default(true)
+  frequencyDays        Int        @default(3)
+  notificationsEnabled Boolean    @default(true)
+  sendTime             String     @default("10:00")
+  customers            Customer[]
 }
 
 model Customer {
@@ -28,8 +32,10 @@ model Customer {
   lastPromiseDate DateTime?
   nextFollowUpAt  DateTime?
   updatedAt       DateTime   @updatedAt
+
   user            User       @relation(fields: [userId], references: [id], onDelete: Cascade)
   reminders       Reminder[]
+  payments        Payment[]
 
   @@index([userId])
   @@index([userId, nextFollowUpAt])
@@ -37,26 +43,27 @@ model Customer {
 }
 
 model Reminder {
-  id                String         @id @default(cuid())
+  id                String          @id @default(cuid())
   customerId        String
   sentAt            DateTime?
   completedAt       DateTime?
-  createdAt         DateTime       @default(now())
+  createdAt         DateTime        @default(now())
   followUpDate      DateTime
   note              String?
   promiseDate       DateTime?
   promisedAmount    Int?
-  source            ReminderSource @default(SELLER_MANUAL)
-  status            ReminderStatus @default(PENDING)
-  updatedAt         DateTime       @updatedAt
-  type              ReminderType   @default(PROMISE)
-
+  source            ReminderSource  @default(SELLER_MANUAL)
+  status            ReminderStatus  @default(PENDING)
+  updatedAt         DateTime        @updatedAt
+  type              ReminderType    @default(PROMISE)
+  attemptCount      Int             @default(0)
   jobId             String?
-  attemptCount      Int            @default(0)
   lastError         String?
   whatsappMessageId String?
+  metadata          Json?
+  whatsappStatus    WhatsAppStatus?
 
-  customer          Customer       @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  customer          Customer        @relation(fields: [customerId], references: [id], onDelete: Cascade)
 
   @@index([customerId])
   @@index([customerId, status])
@@ -64,6 +71,29 @@ model Reminder {
   @@index([status, followUpDate])
   @@index([type, status])
   @@index([jobId])
+}
+
+model Payment {
+  id            String        @id @default(cuid())
+  customerId    String
+  amount        Int
+  paymentMethod PaymentMethod
+  receivedAt   DateTime      @default(now())
+  note          String?
+  createdAt     DateTime      @default(now())
+
+  customer      Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+  @@index([customerId, receivedAt])
+}
+
+enum PaymentMethod {
+  CASH
+  UPI
+  BANK_TRANSFER
+  CARD
+  OTHER
 }
 
 enum ReminderType {
@@ -84,4 +114,12 @@ enum ReminderSource {
   BUYER_PROMISE
   SELLER_MANUAL
   SYSTEM_AUTO
+  AUTO_SEQUENCE
+}
+
+enum WhatsAppStatus {
+  SENT
+  DELIVERED
+  READ
+  FAILED
 }
